@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 	"sync"
 	"time"
 )
@@ -44,7 +45,13 @@ func (t *ManagedTask) notify(msg any) {
 }
 
 func (t *ManagedTask) GetSlug() string  { return t.Slug }
-func (t *ManagedTask) GetTitle() string { return t.Slug } // sidebar always shows the slug
+func (t *ManagedTask) GetTitle() string {
+	parts := strings.Split(t.Slug, ".")
+	if len(parts) > 1 {
+		return strings.Repeat("  ", len(parts)-1) + parts[len(parts)-1]
+	}
+	return t.Slug
+}
 func (t *ManagedTask) GetGroup() string { return t.Group }
 func (t *ManagedTask) Kind() ItemKind   { return KindTask }
 
