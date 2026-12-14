@@ -40,7 +40,6 @@ type Model struct {
 	showHiddenTasks bool
 	alert           string
 	alertExpiry     time.Time
-	startDialog     *startDialogState
 	NoAutoStart     bool
 	ForceAutoStart  bool
 	Embed           bool
@@ -271,21 +270,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd := m.setAlert(msg.Text)
 		return m, cmd
 
-	case showStartDialogMsg:
-		if m.Embed {
-			return m, func() tea.Msg {
-				_ = msg.process.Start()
-				return nil
-			}
-		}
-		tree := m.manager.DependencyTree(msg.process)
-		m.startDialog = &startDialogState{
-			process:        msg.process,
-			dependencyTree: tree,
-		}
-		m.updateViewportContent()
-		return m, nil
-
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
@@ -315,11 +299,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyMsg:
-		// Intercept all key presses while the start dialog is visible.
-		if model, cmd, handled := m.handleDialogKey(msg.String()); handled {
-			return model, cmd
-		}
-
 		switch msg.String() {
 		case "q":
 			m.ExitMode = ExitDetach
@@ -437,13 +416,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						_ = concrete.Stop()
 						return nil
 					}
+					unmet := manager.CheckDependencies(concrete)
+					if len(unmet) > 0 {
+						manager.Notifier.Send(process.AlertMsg{
+							Text: fmt.Sprintf("%s: dependencies not running: %s", concrete.Title, strings.Join(unmet, ", ")),
+						})
+					}
 					if m.Embed {
 						_ = concrete.Start()
 						return nil
-					}
-					unmet := manager.CheckDependencies(concrete)
-					if len(unmet) > 0 {
-						return showStartDialogMsg{process: concrete}
 					}
 					m.startProcesses([]*process.ManagedProcess{concrete})
 				case *process.ManagedTask:

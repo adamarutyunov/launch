@@ -129,16 +129,7 @@ func (m *Manager) StartBatch(processes []*ManagedProcess) {
 		}
 
 		if allBlocked && !startedThisRound {
-			for key, proc := range pending {
-				if !started[key] {
-					unmet := m.CheckDependencies(proc)
-					proc.logBuf.write(fmt.Sprintf("Cannot start: dependencies not running: %s", strings.Join(unmet, ", ")), true)
-					proc.mu.Lock()
-					proc.status = StatusStopped
-					proc.mu.Unlock()
-					m.Notifier.Send(StatusChangeMsg{ProcessSlug: proc.Slug, Group: proc.Group, Status: StatusStopped})
-				}
-			}
+			m.forceStartPending(pending, started, "dependencies not running")
 			return
 		}
 
@@ -146,16 +137,27 @@ func (m *Manager) StartBatch(processes []*ManagedProcess) {
 		case <-ticker.C:
 			continue
 		case <-deadline:
-			for key, proc := range pending {
-				if !started[key] {
-					proc.logBuf.write("Timed out waiting for dependencies", true)
-					proc.mu.Lock()
-					proc.status = StatusStopped
-					proc.mu.Unlock()
-					m.Notifier.Send(StatusChangeMsg{ProcessSlug: proc.Slug, Group: proc.Group, Status: StatusStopped})
-				}
-			}
+			m.forceStartPending(pending, started, "timed out waiting for dependencies")
 			return
+		}
+	}
+}
+
+func (m *Manager) forceStartPending(pending map[string]*ManagedProcess, started map[string]bool, reason string) {
+	for key, proc := range pending {
+		if started[key] {
+			continue
+		}
+		unmet := m.CheckDependencies(proc)
+		msg := fmt.Sprintf("Warning: %s: %s", reason, strings.Join(unmet, ", "))
+		proc.logBuf.write(msg, true)
+		if m.Notifier != nil {
+			m.Notifier.Send(AlertMsg{
+				Text: fmt.Sprintf("%s: %s; starting anyway", proc.Title, strings.Join(unmet, ", ")),
+			})
+		}
+		if err := proc.Start(); err != nil {
+			proc.logBuf.write(fmt.Sprintf("Failed to start: %s", err), true)
 		}
 	}
 }

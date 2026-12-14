@@ -140,10 +140,6 @@ func (m Model) renderSidebar() string {
 }
 
 func (m Model) renderLogPane() string {
-	if m.startDialog != nil {
-		return m.renderStartDialog()
-	}
-
 	entry := m.selectedEntry()
 	if entry == nil {
 		return ""
